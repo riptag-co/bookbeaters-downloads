@@ -1,0 +1,24 @@
+# Is bookbeaters.com up? Runs every 10 minutes; a failed run is GitHub's alert (it emails the account).
+name: Site up
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+permissions:
+  actions: write   # only to keep this schedule switched on (GitHub pauses idle schedules after 60 days)
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Site and API answer
+        run: |
+          ok() { curl -fsS -m 20 --retry 3 --retry-delay 20 --retry-all-errors -o /dev/null "$1"; }
+          ok https://bookbeaters.com/ || { echo "::error::Home page is down"; exit 1; }
+          body=$(curl -fsS -m 20 --retry 3 --retry-delay 20 --retry-all-errors https://bookbeaters.com/api/health) || { echo "::error::Server is down"; exit 1; }
+          echo "$body" | python3 -c "import sys,json; d=json.load(sys.stdin); sys.exit(0 if d.get('ok') else 1)" || { echo "::error::Server says it is not ok"; exit 1; }
+      - name: Keep the schedule on
+        if: github.event.schedule && github.run_number % 500 == 0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/uptime.yml/enable"
